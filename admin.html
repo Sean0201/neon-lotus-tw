@@ -993,6 +993,10 @@
                         <span class="nav-icon">🔥</span>
                         <span>品牌週活動</span>
                     </div>
+                    <div class="nav-item" data-page="coupons">
+                        <span class="nav-icon">🎟️</span>
+                        <span>專屬優惠碼</span>
+                    </div>
                     <div class="nav-item" data-page="orders">
                         <span class="nav-icon">🛒</span>
                         <span>訂單管理</span>
@@ -1246,6 +1250,39 @@
                             <p style="color:#888;font-size:12px;padding:12px;">
                                 提示:同時只跑一檔品牌週最單純。變更後按「🚀 重建快照 + 發佈」,
                                 訪客下次開啟或重新整理頁面就會看到。
+                            </p>
+                        </div>
+                    </div>
+
+                    <!-- Coupons Page (2026-12-14 — 專屬優惠碼) -->
+                    <div id="coupons" class="page">
+                        <div class="table-container">
+                            <div class="table-header">
+                                <h2>專屬優惠碼</h2>
+                                <div class="table-controls">
+                                    <button id="addCouponBtn" class="btn-primary" onclick="openCouponModal()">+ 新增優惠碼</button>
+                                    <button class="btn-secondary" onclick="loadCoupons()">Refresh</button>
+                                </div>
+                            </div>
+                            <table id="couponsTable" class="data-table">
+                                <thead>
+                                    <tr>
+                                        <th style="width: 15%;">碼</th>
+                                        <th style="width: 20%;">備註</th>
+                                        <th style="width: 8%;">類型</th>
+                                        <th style="width: 12%;">折扣值</th>
+                                        <th style="width: 10%;">最低消費</th>
+                                        <th style="width: 15%;">有效期</th>
+                                        <th style="width: 7%;">狀態</th>
+                                        <th style="width: 6%;">已用</th>
+                                        <th style="width: 7%;">Actions</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="couponsTableBody"></tbody>
+                            </table>
+                            <p style="color:#888;font-size:12px;padding:12px;">
+                                提示:優惠碼跟會員折扣(等級/生日/滿額/折抵金/品牌活動)<b style="color:#f88;">互斥</b> —
+                                客人輸入優惠碼後,所有會員折扣會停用,只依優惠碼折抵。只有白名單 admin 帳號可編輯。
                             </p>
                         </div>
                     </div>
@@ -2173,6 +2210,73 @@
         </div>
     </div>
 
+    <!-- Coupon Modal (2026-12-14) -->
+    <div id="couponModal" class="modal-overlay">
+        <div class="modal">
+            <div class="modal-header">
+                <h2 id="couponModalTitle">新增優惠碼</h2>
+                <button class="modal-close" onclick="closeCouponModal()">×</button>
+            </div>
+            <form id="couponForm" onsubmit="event.preventDefault(); saveCoupon();">
+                <div class="modal-body">
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="couponCode">優惠碼 *(英數,自動轉大寫)</label>
+                            <input type="text" id="couponCode" required placeholder="BLACKFRI200" style="text-transform:uppercase;font-family:monospace;">
+                        </div>
+                        <div class="form-group">
+                            <label for="couponDesc">備註(給自己看)</label>
+                            <input type="text" id="couponDesc" placeholder="黑五檔期,現折 NT$200">
+                        </div>
+                    </div>
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="couponType">折扣類型 *</label>
+                            <select id="couponType" onchange="_updateCouponValueLabel()">
+                                <option value="fixed">固定金額 (NT$)</option>
+                                <option value="percent">百分比 (0.85 = 85 折)</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label id="couponValueLabel" for="couponValue">折抵金額 NT$ *</label>
+                            <input type="number" id="couponValue" required step="any" placeholder="200">
+                        </div>
+                    </div>
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="couponMinAmount">最低消費門檻 NT$ (0 = 無限制)</label>
+                            <input type="number" id="couponMinAmount" value="0" step="1">
+                        </div>
+                        <div class="form-group">
+                            <label>狀態</label>
+                            <label style="display:flex;align-items:center;gap:8px;padding:8px 0;">
+                                <input type="checkbox" id="couponActive" checked style="width:auto;"> 啟用中
+                            </label>
+                        </div>
+                    </div>
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="couponValidFrom">有效起(空白 = 立即生效)</label>
+                            <input type="datetime-local" id="couponValidFrom">
+                        </div>
+                        <div class="form-group">
+                            <label for="couponValidUntil">有效迄(空白 = 永久有效)</label>
+                            <input type="datetime-local" id="couponValidUntil">
+                        </div>
+                    </div>
+                    <p style="color:#888;font-size:12px;margin:8px 0 0;">
+                        💡 固定金額:直接輸入 NT$ 數字(如 <code>200</code>)<br>
+                        💡 百分比:輸入 0~1 之間(如 <code>0.85</code> = 85 折 = 折 15%)
+                    </p>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn-secondary" onclick="closeCouponModal()">Cancel</button>
+                    <button type="submit" class="btn-primary">儲存優惠碼</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
     <!-- Toast Container -->
     <div class="toast-container" id="toastContainer"></div>
 
@@ -2321,6 +2425,7 @@
             else if (page === 'banners') loadBanners();
             else if (page === 'featured') loadFeatured();
             else if (page === 'brand-promos') loadBrandPromos();
+            else if (page === 'coupons') loadCoupons();
             else if (page === 'orders') loadOrders();
             else if (page === 'members') initMembersPage();
             else if (page === 'member-backfill') initMemberBackfill();
@@ -2335,6 +2440,7 @@
                 'banners': 'Banner 管理',
                 'featured': '本週精選',
                 'brand-promos': '品牌週活動',
+                'coupons': '專屬優惠碼',
                 'orders': '訂單管理',
                 'members': '會員管理',
                 'member-backfill': '會員補登',
@@ -4188,6 +4294,174 @@
             return String(s == null ? '' : s)
                 .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
                 .replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+        }
+
+        // ============================================================================
+        // COUPONS (2026-12-14 — 專屬優惠碼管理)
+        // ============================================================================
+        // 依賴 DB:migrations/20261214_coupons.sql
+        //   - coupons 表 + RLS (只有白名單 email 能 CRUD)
+        //   - validate_coupon() / increment_coupon_usage() RPC (前台用)
+        // admin 走 service: sb 連線用登入後的 JWT,RLS 會檢查 email
+        let editingCouponCode = null;
+
+        async function loadCoupons() {
+            const tbody = document.getElementById('couponsTableBody');
+            tbody.innerHTML = '<tr><td colspan="9" style="text-align:center;padding:40px;">Loading…</td></tr>';
+            try {
+                const { data, error } = await sb.from('coupons').select('*').order('created_at', { ascending: false });
+                if (error) throw error;
+                if (!data || data.length === 0) {
+                    tbody.innerHTML = '<tr><td colspan="9" style="text-align:center;padding:40px;color:#888;">尚無優惠碼,點右上「+ 新增優惠碼」開始建立</td></tr>';
+                    return;
+                }
+                tbody.innerHTML = data.map(c => {
+                    const valueDisplay = c.discount_type === 'fixed'
+                        ? `NT$${Number(c.discount_value).toLocaleString()}`
+                        : `${c.discount_value} (折 ${Math.round((1 - Number(c.discount_value)) * 100)}%)`;
+                    const minAmt = Number(c.min_order_amount) > 0
+                        ? `NT$${Number(c.min_order_amount).toLocaleString()}`
+                        : '─';
+                    const _fmtDate = (s) => s ? new Date(s).toLocaleDateString('zh-TW') : null;
+                    const from = _fmtDate(c.valid_from) || '立即';
+                    const until = _fmtDate(c.valid_until) || '永久';
+                    const statusBadge = c.is_active
+                        ? '<span style="color:#4ade80;font-weight:bold;">啟用</span>'
+                        : '<span style="color:#888;">停用</span>';
+                    const escCode = String(c.code).replace(/'/g, "\\'");
+                    return `
+                        <tr>
+                            <td style="font-family:monospace;font-weight:bold;">${c.code}</td>
+                            <td style="color:#aaa;font-size:12px;">${c.description || '─'}</td>
+                            <td>${c.discount_type === 'fixed' ? '固定' : '百分比'}</td>
+                            <td>${valueDisplay}</td>
+                            <td>${minAmt}</td>
+                            <td style="font-size:12px;">${from} ~ ${until}</td>
+                            <td>${statusBadge}</td>
+                            <td style="text-align:center;">${c.times_used || 0}</td>
+                            <td style="white-space:nowrap;">
+                                <button class="btn-secondary" style="padding:4px 10px;font-size:12px;" onclick="editCoupon('${escCode}')">編輯</button>
+                                <button class="btn-secondary" style="padding:4px 10px;font-size:12px;color:#f88;" onclick="deleteCoupon('${escCode}')">刪除</button>
+                            </td>
+                        </tr>
+                    `;
+                }).join('');
+            } catch (err) {
+                console.error('[coupons] load failed:', err);
+                tbody.innerHTML = `<tr><td colspan="9" style="text-align:center;padding:40px;color:#f88;">載入失敗:${err.message || err}<br><small>若訊息包含 RLS,代表你不在白名單</small></td></tr>`;
+            }
+        }
+
+        function _updateCouponValueLabel() {
+            const type = document.getElementById('couponType').value;
+            const label = document.getElementById('couponValueLabel');
+            const input = document.getElementById('couponValue');
+            if (type === 'fixed') {
+                label.textContent = '折抵金額 NT$ *';
+                input.placeholder = '200';
+                input.step = '1';
+            } else {
+                label.textContent = '折扣率 (0 < x < 1) *';
+                input.placeholder = '0.85';
+                input.step = '0.01';
+            }
+        }
+
+        function openCouponModal() {
+            editingCouponCode = null;
+            document.getElementById('couponModalTitle').textContent = '新增優惠碼';
+            document.getElementById('couponCode').value = '';
+            document.getElementById('couponCode').disabled = false;
+            document.getElementById('couponDesc').value = '';
+            document.getElementById('couponType').value = 'fixed';
+            document.getElementById('couponValue').value = '';
+            document.getElementById('couponMinAmount').value = 0;
+            document.getElementById('couponValidFrom').value = '';
+            document.getElementById('couponValidUntil').value = '';
+            document.getElementById('couponActive').checked = true;
+            _updateCouponValueLabel();
+            document.getElementById('couponModal').classList.add('active');
+        }
+
+        function closeCouponModal() {
+            document.getElementById('couponModal').classList.remove('active');
+        }
+
+        async function editCoupon(code) {
+            try {
+                const { data, error } = await sb.from('coupons').select('*').eq('code', code).single();
+                if (error) throw error;
+                editingCouponCode = code;
+                document.getElementById('couponModalTitle').textContent = '編輯優惠碼 ' + code;
+                document.getElementById('couponCode').value = data.code;
+                document.getElementById('couponCode').disabled = true;  // code 是 PK 不可改
+                document.getElementById('couponDesc').value = data.description || '';
+                document.getElementById('couponType').value = data.discount_type;
+                document.getElementById('couponValue').value = data.discount_value;
+                document.getElementById('couponMinAmount').value = data.min_order_amount || 0;
+                document.getElementById('couponValidFrom').value = data.valid_from ? data.valid_from.slice(0, 16) : '';
+                document.getElementById('couponValidUntil').value = data.valid_until ? data.valid_until.slice(0, 16) : '';
+                document.getElementById('couponActive').checked = !!data.is_active;
+                _updateCouponValueLabel();
+                document.getElementById('couponModal').classList.add('active');
+            } catch (err) {
+                showToast('載入優惠碼失敗:' + (err.message || err), 'error');
+            }
+        }
+
+        async function saveCoupon() {
+            const code = document.getElementById('couponCode').value.trim().toUpperCase();
+            if (!code) { showToast('請輸入優惠碼', 'error'); return; }
+            if (!/^[A-Z0-9_-]+$/.test(code)) { showToast('優惠碼只能用英數、底線、連字號', 'error'); return; }
+            const value = Number(document.getElementById('couponValue').value);
+            if (!Number.isFinite(value) || value <= 0) { showToast('請輸入正確的折扣值', 'error'); return; }
+            const type = document.getElementById('couponType').value;
+            if (type === 'percent' && (value <= 0 || value >= 1)) {
+                showToast('百分比需介於 0 ~ 1(例如 0.85 = 85 折)', 'error'); return;
+            }
+            const payload = {
+                code,
+                description: document.getElementById('couponDesc').value.trim() || null,
+                discount_type: type,
+                discount_value: value,
+                min_order_amount: Number(document.getElementById('couponMinAmount').value) || 0,
+                valid_from: document.getElementById('couponValidFrom').value || null,
+                valid_until: document.getElementById('couponValidUntil').value || null,
+                is_active: document.getElementById('couponActive').checked,
+            };
+            try {
+                let error;
+                if (editingCouponCode) {
+                    ({ error } = await sb.from('coupons').update(payload).eq('code', editingCouponCode));
+                } else {
+                    ({ error } = await sb.from('coupons').insert([payload]));
+                }
+                if (error) throw error;
+                showToast(editingCouponCode ? '已更新優惠碼' : '已新增優惠碼', 'success');
+                closeCouponModal();
+                loadCoupons();
+            } catch (err) {
+                const msg = String(err.message || err);
+                if (/row-level security|RLS/i.test(msg)) {
+                    showToast('權限不足:此帳號不在 admin 白名單內,無法修改優惠碼', 'error');
+                } else if (/duplicate|unique/i.test(msg)) {
+                    showToast('優惠碼已存在,請用其他碼或改走「編輯」', 'error');
+                } else {
+                    showToast('儲存失敗:' + msg, 'error');
+                }
+            }
+        }
+
+        async function deleteCoupon(code) {
+            if (!confirm(`確定刪除優惠碼 ${code}?\n歷史訂單的 coupon_code 會變 null,但 coupon_discount_amount 金額仍保留(報表還讀得到)。`)) return;
+            try {
+                const { error } = await sb.from('coupons').delete().eq('code', code);
+                if (error) throw error;
+                showToast('已刪除', 'success');
+                loadCoupons();
+            } catch (err) {
+                showToast('刪除失敗:' + (err.message || err), 'error');
+            }
         }
 
         // ============================================================================
