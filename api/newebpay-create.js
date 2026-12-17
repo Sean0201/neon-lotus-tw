@@ -397,6 +397,7 @@ export default async function handler(req, res) {
       memberId,     // Phase 2.2 — server 用此撈會員等級 / 折抵金 / 生日
       tierKey,      // Phase 2.2 — 前端聲明的等級 (僅 audit log)
       useCredit,    // Phase 2.2 — 是否使用註冊禮金 (預設 true)
+      couponCode,   // 2026-12-14 — 專屬優惠碼 (server 用 RPC 重新驗證,跟會員折扣互斥)
       buyerName,
       buyerEmail,
       buyerPhone,
@@ -445,7 +446,51 @@ export default async function handler(req, res) {
       return res.status(400).json({ error: '運費計算不一致,請重新整理購物車再試' });
     }
     const declaredTotal = Math.round(Number(totalAmount));
-    const expectedTotal = Math.round(recalc.expectedTotal);
+
+    /* ── 2026-12-14 — 專屬優惠碼 server-side 驗證 ────────────
+     * 若前端送了 couponCode,server 走 RPC validate_coupon(code, rawSubtotal)
+     * 重新驗證。因為 coupon 跟會員折扣互斥,成功時覆寫 expectedTotal:
+     *   expectedTotal = rawSubtotal - couponDiscount + shippingFee
+     * (不吃 tier / 滿額 / 生日 / 折抵金 / brand_promo)
+     */
+    let expectedTotal = Math.round(recalc.expectedTotal);
+    let couponServerAmt = 0;
+    if (couponCode) {
+      try {
+        const supabaseC = await getSupabaseAdmin();
+        if (!supabaseC) {
+          console.warn('[NewebPay create] coupon validation skipped (no supabase env)');
+        } else {
+          const { data: rows, error: rpcErr } = await supabaseC.rpc('validate_coupon', {
+            p_code: String(couponCode).trim().toUpperCase(),
+            p_order_amount: recalc.rawSubtotal,
+          });
+          if (rpcErr) {
+            console.warn('[NewebPay create] validate_coupon RPC error:', rpcErr.message);
+            return res.status(400).json({ error: '優惠碼驗證失敗,請重新整理購物車再試' });
+          }
+          const row = Array.isArray(rows) ? rows[0] : rows;
+          if (!row || !row.ok) {
+            const reason = row?.reason || 'not_found';
+            console.warn('[NewebPay create] coupon invalid:', { couponCode, reason });
+            return res.status(400).json({
+              error: '優惠碼無效或已過期,請移除後重新結帳',
+              debug: { reason },
+            });
+          }
+          couponServerAmt = Math.round(Number(row.discount_amount) || 0);
+          // server 以 coupon 為準算 expectedTotal,不吃會員折扣
+          expectedTotal = Math.round(recalc.rawSubtotal - couponServerAmt + (Number(shippingFee) || 0));
+          console.log('[NewebPay create] coupon applied server-side', {
+            couponCode, couponServerAmt, rawSubtotal: recalc.rawSubtotal, expectedTotal,
+          });
+        }
+      } catch (err) {
+        console.warn('[NewebPay create] coupon validate exception:', err && err.message ? err.message : err);
+        return res.status(400).json({ error: '優惠碼驗證失敗,請重新整理購物車再試' });
+      }
+    }
+
     const totalDiff = Math.abs(declaredTotal - expectedTotal);
     const TOLERANCE = 5; // NT$5 rounding 容忍
     if (totalDiff > TOLERANCE) {

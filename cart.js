@@ -2340,10 +2340,9 @@
         if (orderError) throw new Error(orderError.message);
 
         // 2026-12-14 — coupon times_used +1 (fire-and-forget,失敗不阻擋結帳)
+        // 注意:clearCoupon 延到 newebpay 建單成功後才做,否則前面 fetch 失敗時客人要重新輸入
         if (_shCouponCode && window.CouponEngine) {
           window.CouponEngine.recordUsage(supabase, _shCouponCode);
-          // 建單成功後清掉當前 session 的 coupon,避免客人重整還殘留
-          CartState.clearCoupon();
         }
 
         // Insert order items
@@ -2434,6 +2433,8 @@
             memberId:    _shipMemberId,
             tierKey:     _shTierKey,
             useCredit:   _shCredit > 0,
+            // 2026-12-14 — 專屬優惠碼:server 會用 RPC 重新驗證
+            couponCode:  _shCouponCode,
             buyerName:   name,
             buyerEmail:  email,
             buyerPhone:  phone,
@@ -2448,6 +2449,7 @@
         }
 
         CartState.clear();
+        CartState.clearCoupon();   // 2026-12-14 — 建單成功才清,fail 時保留讓客人可重試
         updateCartIcon();
         cleanupCheckout();
 
