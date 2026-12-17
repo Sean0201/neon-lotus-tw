@@ -27,6 +27,7 @@
 
   const CART_KEY = 'NEON_LOTUS_CART';
   const USE_CREDIT_KEY = 'NEON_LOTUS_USE_CREDIT';  // Phase 2.2 — 客戶是否使用折抵金 (預設 true)
+  const COUPON_KEY = 'NEON_LOTUS_COUPON';          // 2026-12-14 — 當前套用中的優惠碼 { code, discount_amount, description }
   const LINE_OFFICIAL = '@590eckna';
   const LINE_URL = 'https://line.me/R/ti/p/@590eckna';
 
@@ -224,12 +225,63 @@
       try { localStorage.setItem(USE_CREDIT_KEY, use ? 'true' : 'false'); } catch {}
     },
 
+    /* ─── 專屬優惠碼狀態 (2026-12-14) ──
+       套了 coupon 就 bypass 整個 DiscountEngine pipeline —
+       原價小計 直接扣 coupon.discount_amount = final。
+       跟 is_promo 同邏輯:會員折扣 / 滿額 / 生日 / 折抵金 / 品牌活動全部停用。
+       存在 sessionStorage (不跨 tab,不跨會話,避免客人下次開網站殘留)。 */
+    getCoupon() {
+      try {
+        const raw = sessionStorage.getItem(COUPON_KEY);
+        return raw ? JSON.parse(raw) : null;
+      } catch { return null; }
+    },
+    setCoupon(c) {
+      try {
+        if (c && c.discount_amount > 0) sessionStorage.setItem(COUPON_KEY, JSON.stringify(c));
+        else sessionStorage.removeItem(COUPON_KEY);
+      } catch {}
+    },
+    clearCoupon() {
+      try { sessionStorage.removeItem(COUPON_KEY); } catch {}
+    },
+
     /**
      * 完整折扣計算結果 — 委派給 DiscountEngine。
      * 若 DiscountEngine 還沒載入,使用內建 fallback (純加總,沒折扣)。
+     * 若有套 coupon,整個 pipeline bypass — 只回原價扣 coupon。
      */
     getDiscountResult() {
       const items = this.load();
+
+      // ─── 優惠碼生效 → 停用所有會員折扣 ───
+      const _cp = this.getCoupon();
+      if (_cp && _cp.discount_amount > 0) {
+        const raw = items.reduce((s, it) => s + ((it.unit_price || 0) * (it.quantity || 1)), 0);
+        const couponDisc = Math.max(0, Math.min(Number(_cp.discount_amount) || 0, raw));
+        const final = raw - couponDisc;
+        return {
+          raw_subtotal: raw,
+          tier_key: null, tier_rate: 1.0, tier_eligible: false,
+          groups: { carryback: { raw: 0, after_tier: 0, after_birthday: 0, bulk_discount: 0, after_bulk: 0 },
+                    shipping:  { raw: 0, after_tier: 0, after_birthday: 0, bulk_discount: 0, after_bulk: 0 } },
+          tier_discount: 0,
+          birthday_eligible: false, birthday_discount: 0,
+          bulk_eligible: false, bulk_discount_total: 0,
+          credit_balance: 0, credit_used: 0,
+          floor_rate: 1, floor_amount: final, floor_clamped: false, floor_refund: 0,
+          brand_promo: null,
+          subtotal_after_tier: raw, subtotal_after_birthday: raw,
+          subtotal_after_bulk: raw, subtotal_after_credit: raw,
+          final_subtotal: final,
+          total_savings: couponDisc,
+          // Coupon-specific 欄位
+          coupon_code: _cp.code,
+          coupon_description: _cp.description || '',
+          coupon_discount: couponDisc,
+        };
+      }
+
       if (window.DiscountEngine && typeof window.DiscountEngine.computeCart === 'function') {
         return window.DiscountEngine.computeCart({
           items,
@@ -1550,6 +1602,42 @@
       </div>
     ` : '';
 
+    // ─── 優惠碼面板 (2026-12-14) ───
+    const _coupon = CartState.getCoupon();
+    const couponRow = _coupon ? `
+      <div class="neon-cart-subtotal" style="margin-top:6px;color:#4ade80">
+        <span class="neon-cart-subtotal-label">🎟️ 優惠碼 ${_coupon.code}:</span>
+        <span class="neon-cart-subtotal-value">- NT$ ${Number(_coupon.discount_amount).toLocaleString()}</span>
+      </div>
+    ` : '';
+    const couponPanel = `
+      <div style="margin-top:10px;padding:10px;border:1px dashed ${colors.border};border-radius:8px;">
+        ${_coupon ? `
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+            <div style="flex:1;min-width:0">
+              <div style="font-size:12px;color:#4ade80;font-weight:600">✅ ${_coupon.code}</div>
+              <div style="font-size:11px;color:${colors.muted};margin-top:2px">${_coupon.description || '已套用優惠碼'} — 原價 ${rawSubtotal.toLocaleString()} 元扣 ${Number(_coupon.discount_amount).toLocaleString()} 元</div>
+              <div style="font-size:11px;color:#fbbf24;margin-top:2px">⚠️ 套用優惠碼後所有會員折扣停用</div>
+            </div>
+            <button type="button" onclick="window.CartSystem.removeCoupon()"
+                    style="background:none;border:1px solid ${colors.border};color:${colors.lightgrey};padding:4px 10px;border-radius:6px;cursor:pointer;font-size:12px;white-space:nowrap">
+              移除
+            </button>
+          </div>
+        ` : `
+          <div style="display:flex;gap:6px">
+            <input type="text" id="neon-coupon-input" placeholder="輸入優惠碼"
+                   maxlength="32" autocomplete="off"
+                   style="flex:1;padding:6px 10px;background:${colors.bg};border:1px solid ${colors.border};color:${colors.white};border-radius:6px;font-size:13px;text-transform:uppercase;font-family:monospace"
+                   onkeypress="if(event.key==='Enter'){event.preventDefault();window.CartSystem.applyCoupon();}" />
+            <button type="button" onclick="window.CartSystem.applyCoupon()"
+                    style="background:${colors.accent};color:#fff;border:0;padding:6px 14px;border-radius:6px;cursor:pointer;font-size:13px;font-weight:600">套用</button>
+          </div>
+          <div id="neon-coupon-msg" style="font-size:11px;color:#fb7185;margin-top:6px;min-height:14px"></div>
+        `}
+      </div>
+    `;
+
     footer.innerHTML = `
       ${guestBanner}
       ${groupsHtml}
@@ -1563,11 +1651,13 @@
       ${bulkRow}
       ${creditRow}
       ${floorRow}
+      ${couponRow}
       <div class="neon-cart-subtotal" style="margin-top:6px;border-top:1px solid ${colors.border};padding-top:8px;font-size:16px;font-weight:600">
         <span class="neon-cart-subtotal-label">應付小計:</span>
         <span class="neon-cart-subtotal-value">NT$ ${discountedTotal.toLocaleString()}</span>
       </div>
       ${savingsRow}
+      ${couponPanel}
       <div class="neon-cart-actions">
         <button type="button" class="neon-cart-btn neon-cart-btn-checkout">前往結帳</button>
         <button type="button" class="neon-cart-btn neon-cart-btn-continue">繼續購物</button>
@@ -1918,6 +2008,38 @@
       ? `<div class="neon-checkout-summary-row" style="color:${colors.accent};font-size:12px"><span>您共省下:</span><span>NT$ ${totalDiscount.toLocaleString()}</span></div>`
       : '';
 
+    // ─── 優惠碼 (2026-12-14) ─── 在結帳頁顯示套用狀態
+    const _couponSH = CartState.getCoupon();
+    const couponRowSH = _couponSH ? `
+      <div class="neon-checkout-summary-row" style="color:#4ade80;font-size:13px">
+        <span>🎟️ 優惠碼 ${_couponSH.code}:</span>
+        <span>-NT$ ${Number(_couponSH.discount_amount).toLocaleString()}</span>
+      </div>` : '';
+    // 結帳頁的優惠碼管理面板 — 已套用顯示「可移除」,未套用顯示輸入框
+    const couponPanelSH = _couponSH ? `
+      <div class="neon-checkout-summary-row" style="display:flex;justify-content:space-between;align-items:center;padding:8px 10px;border:1px dashed ${colors.border};border-radius:8px;background:rgba(74,222,128,0.05);margin-top:6px">
+        <div style="flex:1;min-width:0">
+          <div style="font-size:11px;color:${colors.muted}">${_couponSH.description || '已套用優惠碼'}</div>
+          <div style="font-size:11px;color:#fbbf24;margin-top:2px">會員折扣停用中</div>
+        </div>
+        <button type="button" onclick="window.CartSystem.removeCoupon()"
+                style="background:none;border:1px solid ${colors.border};color:${colors.lightgrey};padding:4px 10px;border-radius:6px;cursor:pointer;font-size:12px;white-space:nowrap;margin-left:8px">
+          移除優惠碼
+        </button>
+      </div>` : `
+      <div class="neon-checkout-summary-row" style="display:block;padding:8px 10px;border:1px dashed ${colors.border};border-radius:8px;margin-top:6px">
+        <div style="font-size:12px;color:${colors.muted};margin-bottom:6px">🎟️ 有優惠碼?(套用後會員折扣停用)</div>
+        <div style="display:flex;gap:6px">
+          <input type="text" id="neon-coupon-input" placeholder="輸入優惠碼"
+                 maxlength="32" autocomplete="off"
+                 style="flex:1;padding:6px 10px;background:${colors.bg};border:1px solid ${colors.border};color:${colors.white};border-radius:6px;font-size:13px;text-transform:uppercase;font-family:monospace"
+                 onkeypress="if(event.key==='Enter'){event.preventDefault();window.CartSystem.applyCoupon();}" />
+          <button type="button" onclick="window.CartSystem.applyCoupon()"
+                  style="background:${colors.accent};color:#fff;border:0;padding:6px 14px;border-radius:6px;cursor:pointer;font-size:13px;font-weight:600">套用</button>
+        </div>
+        <div id="neon-coupon-msg" style="font-size:11px;color:#fb7185;margin-top:6px;min-height:14px"></div>
+      </div>`;
+
     const freeShippingNote = `<div id="checkout-free-shipping-note" style="color:${colors.muted};font-size:13px;margin-top:4px;">${freeShipNoteHtml('cvs')}</div>`;
 
     const html = `
@@ -2003,7 +2125,9 @@
               ${bulkRowSH}
               ${creditRowSH}
               ${floorRowSH}
+              ${couponRowSH}
               ${discountRow}
+              ${couponPanelSH}
               <div class="neon-checkout-summary-row" id="checkout-shipping-row">
                 <span class="neon-checkout-summary-label">運費 (超商取貨):</span>
                 <span class="neon-checkout-summary-value" id="checkout-shipping-value">${isFreeShippingCvs ? '<span style="text-decoration:line-through;color:' + colors.muted + '">NT$ 70</span> <span style="color:#4ade80">免運</span>' : 'NT$ ' + currentShippingFee.toLocaleString()}</span>
@@ -2177,8 +2301,12 @@
         const _shBirthday   = discountResult.birthday_discount || 0;
         const _shCredit     = discountResult.credit_used || 0;
         const _shTierBundle = Math.max(0, (totalDiscount - _shBirthday - _shCredit));
+        // 2026-12-14 — 專屬優惠碼歷史快照
+        const _shCoupon     = CartState.getCoupon();
+        const _shCouponCode = _shCoupon?.code || null;
+        const _shCouponAmt  = Number(_shCoupon?.discount_amount) || 0;
 
-        // Insert order (含 Phase 2.2 折扣拆解)
+        // Insert order (含 Phase 2.2 折扣拆解 + 2026-12-14 優惠碼)
         // 訂單 id 由前端產生:訪客沒有讀取訂單的權限,insert 後無法 .select() 讀回
         const orderId = crypto.randomUUID();
         const { error: orderError } = await supabase
@@ -2200,6 +2328,8 @@
               tier_discount:      _shTierBundle,             // 等級+滿額-樓地板
               birthday_discount:  _shBirthday,
               signup_credit_used: _shCredit,
+              coupon_code:            _shCouponCode,         // 優惠碼本體 (FK → coupons.code)
+              coupon_discount_amount: _shCouponAmt,          // 歷史快照 — 即使 coupon 之後被刪,金額仍留著給報表
               total: discountedSubtotal + currentShippingFee,// 應付總額
               note: note,
               line_notified: false,
@@ -2208,6 +2338,13 @@
           ]);
 
         if (orderError) throw new Error(orderError.message);
+
+        // 2026-12-14 — coupon times_used +1 (fire-and-forget,失敗不阻擋結帳)
+        if (_shCouponCode && window.CouponEngine) {
+          window.CouponEngine.recordUsage(supabase, _shCouponCode);
+          // 建單成功後清掉當前 session 的 coupon,避免客人重整還殘留
+          CartState.clearCoupon();
+        }
 
         // Insert order items
         // Migration 015 — brand_promo 歷史欄位(見 carryback 分支註解)
@@ -2645,34 +2782,83 @@
     getUseCredit: () => CartState.getUseCredit(),
     setUseCredit: async (use) => {
       CartState.setUseCredit(!!use);
-      // 1) 抽屜如果開著就重畫
-      try { if (typeof cartDrawerOpen !== 'undefined' && cartDrawerOpen) renderCartContent(); } catch {}
-      // 2) 結帳頁存在就重畫 (保留已填寫的表單值)
-      try {
-        const page = document.getElementById('neon-checkout-page');
-        if (!page) return;
-        // snapshot 所有 input / textarea / select 的值,等重畫完再灌回去
-        const snap = {};
-        page.querySelectorAll('input, textarea, select').forEach(el => {
-          if (!el.id) return;
-          if (el.type === 'checkbox' || el.type === 'radio') snap[el.id] = { checked: el.checked };
-          else                                                snap[el.id] = { value: el.value };
-        });
-        page.remove();
-        document.body.style.overflow = '';
-        await showCheckoutPage();
-        // restore form values
-        Object.entries(snap).forEach(([id, saved]) => {
-          const el = document.getElementById(id);
-          if (!el) return;
-          if ('checked' in saved) el.checked = saved.checked;
-          else if (saved.value)   el.value   = saved.value;
-        });
-      } catch (err) {
-        console.warn('[CartSystem] setUseCredit re-render failed:', err);
+      await _rerenderCartViews();
+    },
+
+    // 2026-12-14 — 專屬優惠碼 (前台)
+    getCoupon: () => CartState.getCoupon(),
+    applyCoupon: async () => {
+      const inp = document.getElementById('neon-coupon-input');
+      const msg = document.getElementById('neon-coupon-msg');
+      const code = String(inp?.value || '').trim();
+      if (!code) {
+        if (msg) { msg.style.color = '#fb7185'; msg.textContent = '請輸入優惠碼'; }
+        return;
+      }
+      if (!window.CouponEngine) {
+        if (msg) { msg.style.color = '#fb7185'; msg.textContent = '優惠碼引擎未載入,請重新整理頁面'; }
+        return;
+      }
+      // 原價小計 (regular + promo items 都算,跟後端 validate 用的門檻一致)
+      const items = CartState.load();
+      const subtotal = items.reduce((s, it) => s + ((it.unit_price || 0) * (it.quantity || 1)), 0);
+      if (msg) { msg.style.color = '#aaa'; msg.textContent = '驗證中...'; }
+      // 取得 Supabase client (登入會員 / 訪客 anon 都可以呼叫 RPC)
+      const sb = (window.AuthSystem && window.AuthSystem._getClient && window.AuthSystem._getClient())
+        || (window.supabase && window.supabase.createClient(
+          'https://epemuyojkprepknuzuzc.supabase.co',
+          [
+            'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9',
+            'eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImVwZW11eW9qa3ByZXBrbnV6dXpjIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzU4MDMwMTAsImV4cCI6MjA5MTM3OTAxMH0',
+            'nTv7W1_ndzzAQGNgVzSKSkruvsnEgt6N7PbnRK31l0M'
+          ].join('.')
+        ));
+      if (!sb) {
+        if (msg) { msg.style.color = '#fb7185'; msg.textContent = '系統錯誤,請稍後再試'; }
+        return;
+      }
+      const r = await window.CouponEngine.validate(sb, code, subtotal);
+      if (r.ok) {
+        CartState.setCoupon({ code: r.code, discount_amount: r.discount_amount, description: r.description });
+        await _rerenderCartViews();
+      } else {
+        if (msg) { msg.style.color = '#fb7185'; msg.textContent = r.reasonText || '優惠碼無效'; }
       }
     },
+    removeCoupon: async () => {
+      CartState.clearCoupon();
+      await _rerenderCartViews();
+    },
+    rerenderCheckout: () => _rerenderCartViews(),
   };
+
+  // DRY: 抽屜 + 結帳頁一起重畫 (兩處都讀 CartState)
+  async function _rerenderCartViews() {
+    // 1) 抽屜如果開著就重畫
+    try { if (typeof cartDrawerOpen !== 'undefined' && cartDrawerOpen) renderCartContent(); } catch {}
+    // 2) 結帳頁存在就重畫 (保留已填寫的表單值)
+    try {
+      const page = document.getElementById('neon-checkout-page');
+      if (!page) return;
+      const snap = {};
+      page.querySelectorAll('input, textarea, select').forEach(el => {
+        if (!el.id) return;
+        if (el.type === 'checkbox' || el.type === 'radio') snap[el.id] = { checked: el.checked };
+        else                                                snap[el.id] = { value: el.value };
+      });
+      page.remove();
+      document.body.style.overflow = '';
+      await showCheckoutPage();
+      Object.entries(snap).forEach(([id, saved]) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        if ('checked' in saved) el.checked = saved.checked;
+        else if (saved.value)   el.value   = saved.value;
+      });
+    } catch (err) {
+      console.warn('[CartSystem] re-render failed:', err);
+    }
+  }
 
   window.renderCartIcon = renderCartIcon;
 
