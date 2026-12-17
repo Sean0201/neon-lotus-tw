@@ -4575,7 +4575,7 @@
             try {
                 const { data: orders, error: ordersErr } = await sb
                     .from('orders')
-                    .select('id, order_number, customer_name, created_at, paid_at, note, status')
+                    .select('id, order_number, customer_name, created_at, paid_at, note, status, coupon_code, coupon_discount_amount')
                     .gte(timeCol, startISO)
                     .lt(timeCol, endISO)
                     .not('status', 'in', '(cancelled,rejected)')
@@ -4615,6 +4615,8 @@
                         it.quantity || 0,
                         it.unit_price || 0,
                         o.note || '',
+                        o.coupon_code || '',                           // 2026-12-14 — 優惠碼
+                        Number(o.coupon_discount_amount) || 0,         // 2026-12-14 — 優惠碼扣額
                     ];
                 }).filter(Boolean);
 
@@ -4635,7 +4637,7 @@
                     const s = (v === null || v === undefined) ? '' : String(v);
                     return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
                 };
-                const header = ['訂單日期', '訂單編號', '客戶', 'SKU', '數量', '售價', '備註'];
+                const header = ['訂單日期', '訂單編號', '客戶', 'SKU', '數量', '售價', '備註', '使用優惠碼', '優惠碼扣額'];
                 // \uFEFF BOM 讓 Excel 用 UTF-8 開不會中文亂碼
                 const csv = '\uFEFF' + [header, ...rows]
                     .map(r => r.map(csvEscape).join(','))
@@ -4705,7 +4707,8 @@
                     .from('orders')
                     .select('order_number, customer_name, customer_email, created_at, paid_at, ' +
                             'subtotal, tier_discount, birthday_discount, signup_credit_used, ' +
-                            'shipping_fee, total, payment_method, status, note, refund_amount')
+                            'shipping_fee, total, payment_method, status, note, refund_amount, ' +
+                            'coupon_code, coupon_discount_amount')
                     .gte(timeCol, startISO)
                     .lt(timeCol, endISO)
                     .not('status', 'in', '(cancelled,rejected)')
@@ -4730,7 +4733,8 @@
                     const td = Number(o.tier_discount) || 0;
                     const bd = Number(o.birthday_discount) || 0;
                     const scu = Number(o.signup_credit_used) || 0;
-                    const afterDiscount = subtotal - td - bd - scu;
+                    const cd = Number(o.coupon_discount_amount) || 0;   // 2026-12-14 — 優惠碼扣額
+                    const afterDiscount = subtotal - td - bd - scu - cd;
                     return [
                         dateTimeStr(useCreatedAt ? o.created_at : (o.paid_at || o.created_at)),
                         o.order_number || '',
@@ -4749,6 +4753,8 @@
                         o.status || '',
                         o.note || '',
                         Number(o.refund_amount) || 0,  // Q: 退款金額 (from refund RPC)
+                        o.coupon_code || '',           // R: 2026-12-14 — 使用優惠碼
+                        cd,                            // S: 2026-12-14 — 優惠碼扣額
                     ];
                 });
 
@@ -4762,6 +4768,7 @@
                     '折扣後小計', '運費', '訂單總額',
                     '付款方式', '金流手續費', '實際入帳',
                     '狀態', '備註', '退款金額',
+                    '使用優惠碼', '優惠碼扣額',          // 2026-12-14
                 ];
                 const csv = '\uFEFF' + [header, ...rows]
                     .map(r => r.map(csvEscape).join(','))
@@ -5048,6 +5055,8 @@
                         const tierDisc     = Math.max(0, Number(o.tier_discount) || 0);
                         const birthdayDisc = Math.max(0, Number(o.birthday_discount) || 0);
                         const creditUsed   = Math.max(0, Number(o.signup_credit_used) || 0);
+                        const couponDisc   = Math.max(0, Number(o.coupon_discount_amount) || 0);  // 2026-12-14
+                        const couponCode   = o.coupon_code || '';
                         const shippingFee  = Math.max(0, Number(o.shipping_fee) || 0);
                         const orderTotal   = Number(o.total) || 0;
                         // 品牌週折扣:從 order_items 逐 line 反算 (unit_price × qty × pct%)
@@ -5063,10 +5072,11 @@
                         if (tierDisc > 0)     rows.push(['等級／滿額折扣', '- NT$ ' + tierDisc.toLocaleString(), '#4ade80']);
                         if (birthdayDisc > 0) rows.push(['🎂 生日優惠',     '- NT$ ' + birthdayDisc.toLocaleString(), '#4ade80']);
                         if (creditUsed > 0)   rows.push(['💴 折抵金',       '- NT$ ' + creditUsed.toLocaleString(), '#4ade80']);
-                        rows.push(['折扣後小計', 'NT$ ' + (subtotalDB - brandWeekDiscount - tierDisc - birthdayDisc - creditUsed).toLocaleString(), 'var(--text-secondary)']);
+                        if (couponDisc > 0)   rows.push(['🎟️ 優惠碼 ' + couponCode, '- NT$ ' + couponDisc.toLocaleString(), '#c084fc']);
+                        rows.push(['折扣後小計', 'NT$ ' + (subtotalDB - brandWeekDiscount - tierDisc - birthdayDisc - creditUsed - couponDisc).toLocaleString(), 'var(--text-secondary)']);
                         rows.push(['🚚 運費 (' + (o.shipping_method || '—') + ')', '+ NT$ ' + shippingFee.toLocaleString(), null]);
                         // 一致性檢查 — subtotal + shipping 應等於 total,差 > 1 元就警示
-                        const calc  = subtotalDB - brandWeekDiscount - tierDisc - birthdayDisc - creditUsed + shippingFee;
+                        const calc  = subtotalDB - brandWeekDiscount - tierDisc - birthdayDisc - creditUsed - couponDisc + shippingFee;
                         const drift = Math.abs(calc - orderTotal);
                         const warn  = drift > 1
                             ? `<div style="margin-top:8px;padding:8px 12px;background:#ef535022;border:1px solid #ef535044;border-radius:6px;color:#ef5350;font-size:12px;">⚠️ subtotal + shipping = NT$ ${calc.toLocaleString()},但 order.total = NT$ ${orderTotal.toLocaleString()},差 ${drift} 元</div>`
