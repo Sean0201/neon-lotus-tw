@@ -1625,15 +1625,16 @@
             </button>
           </div>
         ` : `
+          <div style="font-size:12px;color:${colors.accent};margin-bottom:6px;font-weight:600">🎟️ 有優惠碼?</div>
           <div style="display:flex;gap:6px">
             <input type="text" id="neon-coupon-input" placeholder="輸入優惠碼"
                    maxlength="32" autocomplete="off"
-                   style="flex:1;padding:6px 10px;background:${colors.bg};border:1px solid ${colors.border};color:${colors.white};border-radius:6px;font-size:13px;text-transform:uppercase;font-family:monospace"
+                   style="flex:1;padding:10px 12px;background:#0a0a0f;border:2px solid ${colors.accent};color:#ffffff;border-radius:6px;font-size:15px;font-weight:600;text-transform:uppercase;font-family:monospace;letter-spacing:1px;outline:none;box-shadow:0 0 0 3px rgba(192,132,252,0.15)"
                    onkeypress="if(event.key==='Enter'){event.preventDefault();window.CartSystem.applyCoupon();}" />
             <button type="button" onclick="window.CartSystem.applyCoupon()"
-                    style="background:${colors.accent};color:#fff;border:0;padding:6px 14px;border-radius:6px;cursor:pointer;font-size:13px;font-weight:600">套用</button>
+                    style="background:${colors.accent2};color:#fff;border:0;padding:10px 18px;border-radius:6px;cursor:pointer;font-size:14px;font-weight:700;box-shadow:0 2px 8px rgba(168,85,247,0.4)">套用</button>
           </div>
-          <div id="neon-coupon-msg" style="font-size:11px;color:#fb7185;margin-top:6px;min-height:14px"></div>
+          <div id="neon-coupon-msg" style="font-size:12px;color:#fb7185;margin-top:8px;min-height:16px;font-weight:500"></div>
         `}
       </div>
     `;
@@ -2027,17 +2028,17 @@
           移除優惠碼
         </button>
       </div>` : `
-      <div class="neon-checkout-summary-row" style="display:block;padding:8px 10px;border:1px dashed ${colors.border};border-radius:8px;margin-top:6px">
-        <div style="font-size:12px;color:${colors.muted};margin-bottom:6px">🎟️ 有優惠碼?(套用後會員折扣停用)</div>
+      <div class="neon-checkout-summary-row" style="display:block;padding:12px 14px;border:2px solid ${colors.accent};border-radius:8px;margin-top:6px;background:rgba(192,132,252,0.08)">
+        <div style="font-size:13px;color:${colors.accent};margin-bottom:8px;font-weight:600">🎟️ 有優惠碼?(套用後會員折扣停用)</div>
         <div style="display:flex;gap:6px">
           <input type="text" id="neon-coupon-input" placeholder="輸入優惠碼"
                  maxlength="32" autocomplete="off"
-                 style="flex:1;padding:6px 10px;background:${colors.bg};border:1px solid ${colors.border};color:${colors.white};border-radius:6px;font-size:13px;text-transform:uppercase;font-family:monospace"
+                 style="flex:1;padding:10px 12px;background:#0a0a0f;border:2px solid ${colors.accent};color:#ffffff;border-radius:6px;font-size:15px;font-weight:600;text-transform:uppercase;font-family:monospace;letter-spacing:1px;outline:none"
                  onkeypress="if(event.key==='Enter'){event.preventDefault();window.CartSystem.applyCoupon();}" />
           <button type="button" onclick="window.CartSystem.applyCoupon()"
-                  style="background:${colors.accent};color:#fff;border:0;padding:6px 14px;border-radius:6px;cursor:pointer;font-size:13px;font-weight:600">套用</button>
+                  style="background:${colors.accent2};color:#fff;border:0;padding:10px 18px;border-radius:6px;cursor:pointer;font-size:14px;font-weight:700;box-shadow:0 2px 8px rgba(168,85,247,0.4)">套用</button>
         </div>
-        <div id="neon-coupon-msg" style="font-size:11px;color:#fb7185;margin-top:6px;min-height:14px"></div>
+        <div id="neon-coupon-msg" style="font-size:12px;color:#fb7185;margin-top:8px;min-height:16px;font-weight:500"></div>
       </div>`;
 
     const freeShippingNote = `<div id="checkout-free-shipping-note" style="color:${colors.muted};font-size:13px;margin-top:4px;">${freeShipNoteHtml('cvs')}</div>`;
